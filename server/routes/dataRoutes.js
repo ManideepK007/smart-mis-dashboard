@@ -33,11 +33,11 @@ const fileFilter = (req, file, cb) => {
   }
 };
 
-// ================= MULTER CONFIG =================
+// ================= MULTER =================
 const upload = multer({
   storage,
   fileFilter,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  limits: { fileSize: 5 * 1024 * 1024 },
 });
 
 console.log("🔥 dataRoutes loaded");
@@ -52,24 +52,22 @@ router.post("/upload", upload.single("file"), async (req, res) => {
     }
 
     const results = [];
-    const seen = new Set(); // basic duplicate prevention
+    const seen = new Set();
 
     const stream = fs.createReadStream(req.file.path).pipe(csv());
 
-    stream.on("data", (data) => {
-      // clean + trim
-      Object.keys(data).forEach((key) => {
-        data[key] = String(data[key] || "").trim();
+    stream.on("data", (row) => {
+      // clean data
+      Object.keys(row).forEach((key) => {
+        row[key] = String(row[key] || "").trim();
       });
 
-      const rowString = JSON.stringify(data);
+      const rowString = JSON.stringify(row);
 
-      // prevent duplicates in same file
+      // remove duplicates
       if (!seen.has(rowString)) {
         seen.add(rowString);
-
-        // 🔥 IMPORTANT FIX (match model)
-        results.push({ data });
+        results.push({ data: row }); // ✅ CORRECT
       }
     });
 
@@ -82,8 +80,10 @@ router.post("/upload", upload.single("file"), async (req, res) => {
 
       await Data.insertMany(results);
 
-      // delete temp file
-      fs.unlink(req.file.path, () => {});
+      // delete file safely
+      fs.unlink(req.file.path, (err) => {
+        if (err) console.error("File delete error:", err);
+      });
 
       res.json({
         success: true,
@@ -92,10 +92,11 @@ router.post("/upload", upload.single("file"), async (req, res) => {
       });
     });
 
-    // 🔥 HANDLE STREAM ERRORS
     stream.on("error", (err) => {
-      console.error("CSV Parse Error:", err);
-      res.status(500).json({ message: "CSV parsing failed" });
+      console.error("CSV Error:", err);
+      return res.status(500).json({
+        message: "CSV parsing failed",
+      });
     });
 
   } catch (err) {
@@ -110,11 +111,13 @@ router.post("/upload", upload.single("file"), async (req, res) => {
       });
     }
 
-    res.status(500).json({ message: err.message || "Upload failed" });
+    res.status(500).json({
+      message: err.message || "Upload failed",
+    });
   }
 });
 
-// ================= GET ALL DATA (WITH PAGINATION) =================
+// ================= GET DATA (PAGINATION) =================
 router.get("/data", async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
@@ -138,13 +141,15 @@ router.get("/data", async (req, res) => {
   }
 });
 
-// ================= FILTER DATA =================
+// ================= FILTER =================
 router.get("/data/filter", async (req, res) => {
   try {
     const { key, value } = req.query;
 
     if (!key || !value) {
-      return res.status(400).json({ message: "Missing filter params" });
+      return res.status(400).json({
+        message: "Missing filter params",
+      });
     }
 
     const data = await Data.find({
@@ -157,7 +162,7 @@ router.get("/data/filter", async (req, res) => {
   }
 });
 
-// ================= STATS API =================
+// ================= STATS =================
 router.get("/data/stats", async (req, res) => {
   try {
     const total = await Data.countDocuments();
@@ -170,9 +175,9 @@ router.get("/data/stats", async (req, res) => {
   }
 });
 
-// ================= DEBUG ROUTE =================
+// ================= DEBUG =================
 router.get("/test", (req, res) => {
-  res.send("MY SERVER WORKING");
+  res.send("ROUTES WORKING");
 });
 
 console.log("Data routes working");
